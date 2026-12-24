@@ -2,11 +2,11 @@
 //
 //   node scripts/audit-ci.mjs
 //
-// Serves the built `dist/` on localhost:3000, then runs the three audit gates
-// (a11y / links / no-JS) against it. Exits non-zero if any gate fails, so the
-// Netlify build command (`npm run build && npx playwright install chromium &&
-// npm run audit:ci`) fails the deploy on a contrast regression, a broken
-// internal link, or a page that stops working without JavaScript.
+// Serves the built `dist/` (or AUDIT_DIST) on localhost:3000, then runs the three audit gates
+// (a11y / links / no-JS) against it. Exits non-zero if any gate fails. The deploy
+// runs it through scripts/gate.mjs, on sample content, so it fails on a contrast
+// regression, a broken template link, or a page that stops working without
+// JavaScript, and never on something an editor typed.
 //
 // The audits themselves honour AUDIT_BASE_URL (tools/audit/browser.mjs), so the
 // same gates can also run against a live preview URL without this server.
@@ -17,7 +17,8 @@ import { readFile, stat } from "node:fs/promises";
 import { join, extname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const DIST = fileURLToPath(new URL("../dist", import.meta.url));
+const DIST = process.env.AUDIT_DIST || fileURLToPath(new URL("../dist", import.meta.url));
+const DOCUMENTS = fileURLToPath(new URL("../src/content/documents", import.meta.url));
 const PORT = Number(process.env.AUDIT_PORT || 3000);
 const BASE = `http://localhost:${PORT}`;
 
@@ -52,6 +53,14 @@ function resolve(urlPath) {
 }
 
 const server = createServer(async (req, res) => {
+  // On Netlify /documents/file/<slug> is a function. Answer for it here, but only
+  // for documents this build published, so a wrong link is still caught.
+  const doc = (req.url || "").match(/^\/documents\/file\/([a-z0-9-]+)$/);
+  if (doc) {
+    const known = await stat(join(DOCUMENTS, `${doc[1]}.md`)).catch(() => null);
+    res.writeHead(known ? 200 : 404, { "Content-Type": "text/plain" }).end(known ? "document" : "not found");
+    return;
+  }
   const file = resolve(req.url || "/");
   if (!file || !file.startsWith(DIST)) {
     res.writeHead(403).end("forbidden");

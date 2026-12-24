@@ -15,12 +15,16 @@
 // builds. Set the env to bake real content.
 
 import { createClient } from '@supabase/supabase-js';
+import { existsSync } from 'node:fs';
 import { rm, mkdir, writeFile, readdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareItem } from './lib/content-check.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CONTENT = join(__dirname, '..', 'src', 'content');
+const PUBLIC = join(__dirname, '..', 'public');
+const REPORT = join(__dirname, '..', '.content-report.json'); // read by content-report.mjs
 
 const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY } = process.env;
 
@@ -71,12 +75,23 @@ function toMarkdown(frontmatter, body) {
 }
 
 async function main() {
+  await rm(REPORT, { force: true });
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     console.log('[materialize] No SUPABASE env — skipping (collections stay empty). ' +
       'Set SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY to bake content.');
     return;
   }
   const db = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+
+  // On a production build, note what the site looked like BEFORE reading it. An
+  // edit that lands while we read then still counts as waiting to be published.
+  let fingerprint = null;
+  const items = [];
+  if (process.env.CONTEXT === 'production') {
+    const { data, error } = await db.rpc('site_fingerprint');
+    if (error) console.warn(`[materialize] deploy batching unavailable: ${error.message}`);
+    else fingerprint = data;
+  }
 
   for (const [name, spec] of Object.entries(COLLECTIONS)) {
     const dir = join(CONTENT, name);
@@ -93,10 +108,24 @@ async function main() {
     if (error) throw new Error(`${name}: ${error.message}`);
 
     for (const row of data ?? []) {
-      const md = toMarkdown(spec.frontmatter(row), spec.body(row));
+      const title = row.title ?? row.name ?? row.question;
+      const { body, skip, problems } = prepareItem(
+        { title, body: spec.body(row), needsBody: name === 'faqs' },
+        (path) => !path.includes('..') && existsSync(join(PUBLIC, path)),
+      );
+      items.push({ collection: name, slug: row.slug, title, body, skip, problems });
+      if (skip) continue;
+      const md = toMarkdown(spec.frontmatter(row), body);
       await writeFile(join(dir, `${row.slug}.md`), md, 'utf8');
     }
     console.log(`[materialize] ${name}: ${data?.length ?? 0} published`);
+  }
+
+  await writeFile(REPORT, JSON.stringify({ items }), 'utf8');
+
+  if (fingerprint) {
+    const { error } = await db.rpc('mark_built', { p_fingerprint: fingerprint });
+    if (error) console.warn(`[materialize] could not record this build: ${error.message}`);
   }
 }
 

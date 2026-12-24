@@ -10,15 +10,18 @@
   "scripts": {
     "dev": "astro dev",
     "materialize": "node scripts/materialize.mjs",
-    "build": "npm run materialize && astro build && pagefind --site dist",
+    "build": "npm run materialize && astro build && pagefind --site dist && node scripts/content-report.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "setup": "node scripts/setup.mjs",
     "invite": "node scripts/invite-editor.mjs",
+    "deploys": "node --env-file=.env scripts/deploy-schedule.mjs",
+    "test": "node --test tests/*.test.mjs",
     "audit:a11y": "node tools/audit/a11y.mjs",
     "audit:links": "node tools/audit/links.mjs",
     "audit:nojs": "node tools/audit/nojs.mjs",
     "audit": "npm run audit:a11y && npm run audit:links && npm run audit:nojs",
+    "gate": "node scripts/gate.mjs",
     "audit:ci": "node scripts/audit-ci.mjs"
   },
   "dependencies": {
@@ -32,9 +35,11 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@netlify/functions": "^2.8.1",
     "@pagefind/linux-x64": "^1.5.2",
     "@types/node": "^20",
+    "esbuild": "^0.21.5",
     "pagefind": "^1.5.2",
     "playwright": "^1.62.1"
   }

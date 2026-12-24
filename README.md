@@ -28,7 +28,7 @@ either by signing in *or* simply by sending an email.
                                   ▼
   Studio (passwordless) ─────▶  Supabase (Postgres + RLS)  ◀── service role (build only)
        magic-link + RLS          │  announcements/events/documents/groups/faqs
-                                  │  publish ─▶ pg_net build hook (debounced)
+                                  │  batched ─▶ pg_net build hook (daily)
                                   ▼
                            Netlify build:  materialize (DB→markdown) ─▶ Astro ─▶ Pagefind ─▶ CDN
 ```
@@ -63,7 +63,7 @@ collections are simply empty, so a fresh clone builds out of the box.
 
 ```
 site.config.ts              the one file a new org edits (identity, labels, email settings)
-supabase/migrations/        0001 base+RLS · 0002 collections · 0003 deploy trigger · 0004 email pipeline · 0005 storage
+supabase/migrations/        0001 base+RLS · 0002 collections · 0003 deploy trigger · 0004 email pipeline · 0005 storage · 0006 grants · 0007 deploy batching · 0008 publish checks
 scripts/                    setup.mjs · invite-editor.mjs · materialize.mjs
 netlify/functions/          inbound-email.ts (Postmark) · undo.ts · document.ts (signed redirect)
 src/lib/                    classify.ts · intents.ts  (the Claude classifier)
@@ -72,6 +72,31 @@ src/styles/                 tokens.css · primitives.css · patterns.css  (acces
 tools/audit/                a11y.mjs · links.mjs · nojs.mjs · browser.mjs  (pre-deploy gates)
 .github/workflows/          supabase-keepalive.yml
 ```
+
+## When changes go live
+
+Changes are published in batches, because hosts can charge per production deploy.
+Once a day (5 PM by default) the database compares what visitors would see with the
+last build and asks for one deploy only if something differs. Ten edits cost one
+deploy; a quiet day costs none. Undoing a live item, an emailed cancellation and
+**Publish now** in Studio skip the wait.
+
+```bash
+npm run deploys                                      # show the schedule
+npm run deploys -- --times 12:00,17:00 --timezone America/Chicago --limit 16
+```
+
+The monthly limit holds back batches only, never urgent changes. Pushes that touch
+only notes, SQL, tests or `ops/` do not deploy. Code pushes do, so collect work on a
+branch and merge it once. Apply the database migrations before deploying the code.
+
+## Checks
+
+- `npm test` covers deploy batching, dates, content checks and access rules.
+- `npm run gate` builds a sample site and fails on faults in the code: contrast, broken
+  template links, pages that need JavaScript. Netlify runs it on code pushes only.
+- Content problems never block a deploy. Each build lists them in Studio under
+  "things to fix", and a failed deploy is emailed to `ADMIN_NOTIFY_ADDRESS`.
 
 ## Security model
 

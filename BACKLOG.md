@@ -7,6 +7,23 @@ decisions to revisit, and known gaps that don't belong to a single milestone.
 
 Convention: `[ ]` open · `[x]` done (leave a few done items for context, prune the rest).
 
+## M8 · Publishing works (2026-12-23)
+Code done and tested on branch `m8-publishing-works`. Not yet live.
+- [x] Batched deploys: one check a day at 5 PM, only when visitors would see a
+  difference, at most 16 a month. Urgent changes skip the wait (`0007`).
+- [x] The deploy gate now fails on code faults only, using sample content
+  (`npm run gate`). Before, publishing any document blocked every deploy.
+- [x] Content faults (mistyped links, missing images, blank titles) no longer break
+  the build. They are listed in Studio (`scripts/content-report.mjs`).
+- [x] Failed deploys are emailed to `ADMIN_NOTIFY_ADDRESS` and shown in Studio (`0008`).
+- [x] Fixed: dates a day early, early expiry, future notices showing, unsaved
+  category, documents published without a file, page font and margin.
+- [x] Tests: `npm test`, run by GitHub Actions on pull requests.
+- [ ] **Go live, in this order:** rotate the build hook and the service-role key →
+  `supabase db push` (0007, 0008) → `node --env-file=.env scripts/set-deploy-hook.mjs <new url>`
+  → merge once → publish one item per collection and confirm.
+- [ ] Next is M9 (email safety). Do it before pointing real mail at the webhook.
+
 ## Path to real product (roadmap, 2026-11-23)
 Gap analysis from working-demo to shippable product, prioritized. Full narrative
 + ordering rationale in `HANDOFF-2026-11-23-path-to-product.md`. The one decision
@@ -65,9 +82,8 @@ detail lives under "Open — go-live" and "Open — pipeline finish (M4)" below.
   held/dropped mail (today only visible as `inbound_emails` rows).
 
 ### Tier 4 — Completeness & confidence
-- [ ] **T4.1 Real test suite in CI** — webhook, classifier, materialize, RLS.
-  Helpers are only informally "unit-checked"; the audit gate is the sole
-  automated check today.
+- [ ] **T4.1 Real test suite in CI** — started in M8 (deploys, dates, content,
+  access). Still missing: the webhook and the classifier.
 - [ ] **T4.2 Tailwind decision** — `@utility` type-scale classes in
   `primitives.css` are inert dead CSS; wire Tailwind v4 or strip them.
 - [ ] **T4.3 Classifier enrichment** — read structured fields (event start time,
@@ -82,7 +98,7 @@ detail lives under "Open — go-live" and "Open — pipeline finish (M4)" below.
 
 ## Open — go-live (2026-11-22)
 - [x] **Netlify build was failing** — `SUPABASE_SERVICE_ROLE_KEY` in Netlify was
-  truncated to 32 chars (missing the trailing `_DjH_YAwb`). Re-pasted the full
+  truncated to 32 chars. Re-pasted the full
   41-char `sb_secret_…` value → build green, materialize bakes content.
 - [x] **Canonical URL bug** — `Base.astro` built the canonical `<link>` from the
   hardcoded `site.siteUrl` constant (localhost) instead of `Astro.site`
@@ -91,12 +107,12 @@ detail lives under "Open — go-live" and "Open — pipeline finish (M4)" below.
 - [x] **Netlify env vars confirmed set** — all 15 present (Supabase x4, Postmark
   x3, Anthropic, MAIL_FROM/ORG_NAME/ADMIN_NOTIFY_ADDRESS, PUBLIC_SITE_URL,
   SITE_TIMEZONE, REVIEW_THRESHOLD, UNDO_SIGNING_SECRET).
-- [x] **Build hook created** — `6b03927346457533b6144416` (branch main). Trigger
-  URL `https://api.netlify.com/build_hooks/6b03927346457533b6144416`.
+- [x] **Build hook created** — `<build-hook-id>` (branch main). Trigger
+  URL `https://api.netlify.com/build_hooks/<build-hook-id>`.
 - [x] **Store the hook in `deploy_control`** — DONE (2026-11-22) via new
   `scripts/set-deploy-hook.mjs` (service-role upsert of the singleton row,
   bypasses RLS), run against the live DB and read back to confirm:
-  `hook_url=https://api.netlify.com/build_hooks/6b03927346457533b6144416`,
+  `hook_url=https://api.netlify.com/build_hooks/<build-hook-id>`,
   `debounce_seconds=60`, `last_triggered_at=(never)`. The publish→rebuild
   trigger + Studio "Deploy now" button are now live, no longer no-ops.
   Re-runnable: `node --env-file=.env scripts/set-deploy-hook.mjs <url>`.

@@ -36,7 +36,7 @@ if (error) {
 
 const { data, error: readErr } = await sb
   .from('deploy_control')
-  .select('id, hook_url, debounce_seconds, last_triggered_at')
+  .select('id, hook_url, last_triggered_at')
   .eq('id', 1)
   .single();
 if (readErr) {
@@ -46,5 +46,4 @@ if (readErr) {
 
 console.log('✓ deploy_control updated:');
 console.log(`    hook_url         = ${data.hook_url}`);
-console.log(`    debounce_seconds = ${data.debounce_seconds}`);
 console.log(`    last_triggered_at= ${data.last_triggered_at ?? '(never)'}`);

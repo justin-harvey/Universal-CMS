@@ -19,7 +19,7 @@
 
 export const PUBLISH_OPTIONS = [
   { value: 'draft', label: 'Draft (not on the site)' },
-  { value: 'published', label: 'Published (live)' },
+  { value: 'published', label: 'Published (goes live at the next update)' },
 ];
 
 // site.documentCategories is injected at runtime; the Documents `category`
@@ -35,8 +35,8 @@ export const COLLECTIONS = {
       { name: 'title', label: 'Title', type: 'text', required: true },
       { name: 'slug', label: 'Slug (URL)', type: 'slug', required: true },
       { name: 'body', label: 'Body', type: 'markdown', help: 'Markdown. The announcement text.' },
-      { name: 'publish_date', label: 'Publish date', type: 'date' },
-      { name: 'expires_on', label: 'Expires on', type: 'date', help: 'Optional. Drops off the site after this date.' },
+      { name: 'publish_date', label: 'Publish date', type: 'date', help: 'A future date holds the notice until that day.' },
+      { name: 'expires_on', label: 'Expires on', type: 'date', help: 'Optional. Stays up through this date.' },
       { name: 'pinned', label: 'Pin to top', type: 'checkbox' },
       { name: 'status', label: 'Status', type: 'select', options: PUBLISH_OPTIONS },
     ],
@@ -129,16 +129,16 @@ export function fieldDefault(f) {
     case 'select':
       if (f.name === 'accessibility_checked') return 'not_checked';
       if (Array.isArray(f.options)) return f.options[0].value; // e.g. events status -> scheduled, status -> draft
-      return ''; // documentCategories resolved at runtime
+      return ''; // documentCategories are filled in by blankRow
     default: return '';
   }
 }
 
-export function blankRow(spec) {
+export function blankRow(spec, documentCategories = []) {
   const row = {};
   for (const f of spec.fields) {
     if (f.type === 'file') continue; // pseudo-field, not a column
-    row[f.name] = fieldDefault(f);
+    row[f.name] = f.options === 'documentCategories' ? documentCategories[0] ?? '' : fieldDefault(f);
   }
   return row;
 }
@@ -187,6 +187,18 @@ export function toPayload(spec, form) {
     out[f.name] = v;
   }
   return out;
+}
+
+// Why this row cannot be saved as it is, or '' if it can. `row` is the saved row
+// when editing; `file` is a newly chosen upload.
+export function saveError(spec, payload, { row, file } = {}) {
+  const missing = spec.fields.filter((f) => f.required && !String(payload[f.name] ?? '').trim());
+  if (missing.length) return `Please fill in: ${missing.map((f) => f.label.replace(/ \(.*\)$/, '')).join(', ')}.`;
+  if (spec.table === 'documents' && payload.status === 'published'
+      && !file && !row?.storage_path && !payload.legacy_url) {
+    return 'Choose a PDF or enter a fallback link before publishing, or save this as a draft.';
+  }
+  return '';
 }
 
 // Map an email classifier intent to the collection its approval should prefill.

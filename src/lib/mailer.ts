@@ -68,12 +68,14 @@ export function receiptEmail(args: {
   title: string;
   liveUrl: string;
   undoUrl: string;
+  /** When visitors will see it, e.g. "around 5:00 PM on Thursday, December 24". */
+  liveWhen: string;
   accessibilityWarning?: boolean;
 }) {
   const lines = [
-    `Your update "${args.title}" has been published to ${args.siteName}.`,
+    `Your update "${args.title}" has been accepted for ${args.siteName}.`,
     ``,
-    `It will be live in about 30 seconds here:`,
+    `It will appear on the website ${args.liveWhen}:`,
     args.liveUrl,
   ];
   if (args.accessibilityWarning) {
@@ -85,10 +87,10 @@ export function receiptEmail(args: {
   }
   lines.push(
     ``,
-    `Made a mistake? Undo / unpublish this update (link expires soon):`,
+    `Made a mistake? Undo this update (link expires soon):`,
     args.undoUrl,
   );
-  return { subject: `Published to ${args.siteName}: ${args.title}`, text: lines.join("\n") };
+  return { subject: `Accepted for ${args.siteName}: ${args.title}`, text: lines.join("\n") };
 }
 
 export function rejectEmail(args: { siteName: string; reason: string }) {
@@ -128,6 +130,19 @@ export function adminNotifyEmail(args: {
       ``,
       `Review and approve it in Studio:`,
       args.studioUrl,
+    ].join("\n"),
+  };
+}
+
+export function deployFailedEmail(args: { siteName: string; reason: string; logUrl?: string }) {
+  return {
+    subject: `[${args.siteName}] The website could not be updated`,
+    text: [
+      `The latest update to ${args.siteName} did not go through. The previous version of`,
+      `the website is still up, and waiting changes will be tried again at the next update.`,
+      ``,
+      `Reason: ${args.reason}`,
+      ...(args.logUrl ? [``, `Details:`, args.logUrl] : []),
     ].join("\n"),
   };
 }

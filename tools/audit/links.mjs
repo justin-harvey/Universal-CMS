@@ -54,7 +54,11 @@ const ROUTES = [
   // Resolve internal targets
   const internalResults = [];
   for (const [href, info] of internal) {
-    const res = await p.goto(BASE + info.path, { waitUntil: "domcontentloaded" });
+    // A document link redirects to a PDF, which a page cannot open: ask for its
+    // status instead of navigating to it.
+    const res = info.path.startsWith("/documents/file/")
+      ? await p.request.get(BASE + info.path, { maxRedirects: 0 })
+      : await p.goto(BASE + info.path, { waitUntil: "domcontentloaded" });
     let hashOk = null;
     if (info.hash) {
       hashOk = await p.evaluate((h) => Boolean(document.getElementById(h)), info.hash);

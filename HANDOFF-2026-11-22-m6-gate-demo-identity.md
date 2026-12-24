@@ -7,7 +7,7 @@ This session picked up from there, closed M6, and set the demo identity.
 
 ## Verified on pickup (all green, live)
 - Build hook **already stored** in `deploy_control` (Justin applied the SQL):
-  `hook_url=…/6b03927346457533b6144416`, `debounce_seconds=60`,
+  `hook_url=…/<build-hook-id>`, `debounce_seconds=60`,
   `last_triggered_at=null`. Publish→rebuild + "Deploy now" are live, no-ops no more.
 - `robots.txt` + `sitemap-index.xml` live at the correct `https://universal-cms.netlify.app`
   origin (code derives from `Astro.site`/`PUBLIC_SITE_URL`; local build shows

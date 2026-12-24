@@ -7,17 +7,32 @@ import { site } from "@config";
 
 const tz = site.timezone || "America/New_York";
 
+/**
+ * "2026-12-24" is a calendar date, not an instant. `new Date()` reads it as
+ * midnight UTC, which is the evening before in the Americas, so anchor
+ * date-only values at noon UTC and format those in UTC.
+ */
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Today's calendar date in the site's timezone, as "YYYY-MM-DD". */
+export function todayInSiteZone(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(now);
+}
+
 /** "Saturday, March 8, 2025" */
 export function formatDate(iso: string | undefined | null): string {
   if (!iso) return "";
-  const d = new Date(iso);
+  const dateOnly = DATE_ONLY.test(iso);
+  const d = new Date(dateOnly ? `${iso}T12:00:00Z` : iso);
   if (Number.isNaN(d.getTime())) return "";
   return new Intl.DateTimeFormat("en-US", {
     weekday: "long",
     year: "numeric",
     month: "long",
     day: "numeric",
-    timeZone: tz,
+    timeZone: dateOnly ? "UTC" : tz,
   }).format(d);
 }
 
@@ -57,9 +72,15 @@ export function isPast(iso: string): boolean {
   return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
 }
 
-/** True if an announcement's expiry has passed (so it should drop off). */
-export function isExpired(iso: string | undefined | null): boolean {
-  if (!iso) return false;
-  const d = new Date(iso);
-  return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
+// The two rules below are mirrored in SQL by site_fingerprint() (migration 0007),
+// which decides whether a deploy is needed. Change them together.
+
+/** True once the expiry day is over. A notice stays up through that day. */
+export function isExpired(date: string | undefined | null, now?: Date): boolean {
+  return Boolean(date) && date!.slice(0, 10) < todayInSiteZone(now);
+}
+
+/** True while a notice's publish date is still in the future. */
+export function isNotYetDue(date: string | undefined | null, now?: Date): boolean {
+  return Boolean(date) && date!.slice(0, 10) > todayInSiteZone(now);
 }

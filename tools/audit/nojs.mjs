@@ -39,7 +39,8 @@ async function run(jsEnabled) {
 
   const result = await page.evaluate(() => {
     const h1 = document.querySelector("h1");
-    const body = [...document.querySelectorAll("main p")].find((p) => p.innerText.length > 60);
+    // The answer itself, however short ("Yes, out back." is a fine answer).
+    const body = [...document.querySelectorAll("main .rich-text > *")].find((el) => el.innerText.trim());
     const rect = body?.getBoundingClientRect();
     return {
       path: location.pathname,

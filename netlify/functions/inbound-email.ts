@@ -167,6 +167,7 @@ export const handler: Handler = async (event) => {
     result.needsHuman || result.intent === "unknown" ? "needs a person (off-model request)"
       : !sender.can_publish ? "this sender is set to always review"
       : result.confidence < REVIEW_THRESHOLD ? `low confidence (${Math.round(result.confidence * 100)}%)`
+      : !result.title.trim() && result.intent !== "document" ? "no title could be found"
       : result.intent === "document" && pdfs.length === 0 ? "document email with no usable PDF"
       : overRateCap ? "hourly auto-publish cap reached"
       : "";
@@ -187,6 +188,16 @@ export const handler: Handler = async (event) => {
     status: "published", target_table: published.table, target_id: published.id,
   }).eq("id", inboundId);
 
+  // Cancellations and closures cannot wait for the next batch.
+  let liveWhen = "at the next website update";
+  if (result.intent === "status_alert") {
+    const { data: deploy } = await db.rpc("request_urgent_deploy");
+    if (deploy === "triggered") liveWhen = "in a few minutes";
+  } else {
+    const { data: status } = await db.rpc("deploy_status");
+    if (status?.next_batch_at) liveWhen = describeBatch(status.next_batch_at, status.timezone);
+  }
+
   // 7. Mint the single-use undo token and email the sender a receipt.
   const undoUrl = await mintUndo(db, inboundId, published.table, published.id);
   const { subject, text } = receiptEmail({
@@ -194,6 +205,7 @@ export const handler: Handler = async (event) => {
     title: result.title || "your update",
     liveUrl: `${SITE_URL}${published.livePath}`,
     undoUrl,
+    liveWhen,
     accessibilityWarning: published.accessibilityWarning,
   });
   await sendMail({ to: fromEmail, subject, text });
@@ -221,6 +233,14 @@ function readAuthResults(headers?: { Name: string; Value: string }[]) {
   const dkimPass = authResults.includes("dkim=pass") ? true
     : authResults ? false : null;
   return { spfPass, dkimPass };
+}
+
+/** "around 5:00 PM on Thursday, December 24" */
+function describeBatch(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(at);
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long", month: "long", day: "numeric" }).format(at);
+  return `around ${time} on ${day}`;
 }
 
 async function autoPublishedLastHour(db: SupabaseClient): Promise<number> {

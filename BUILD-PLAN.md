@@ -135,6 +135,8 @@ Check them off as they land.
   regression fails the deploy. Verified: passes clean, fails on an injected dead
   link. ROLLBACK if the build image can't launch Chromium: revert the netlify.toml
   command to `npm run build`.
+- [ ] **M8 — Publishing works.** Code done 2026-12-23 on `m8-publishing-works`; see
+  the go-live steps at the top of BACKLOG.md.
 - [ ] **M7 — Multi-tenant aliases (optional).** Honor `<slug>@domain` recipient
   routing in the webhook (`to_alias` is already captured) so one deploy can serve
   several sites, or document the one-deploy-per-tenant model as the default.

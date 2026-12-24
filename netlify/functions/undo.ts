@@ -28,7 +28,7 @@ export const handler: Handler = async (event) => {
 
   const { data: row } = await db
     .from("undo_tokens")
-    .select("id, inbound_id, target_table, target_id, expires_at, used_at")
+    .select("id, inbound_id, target_table, target_id, expires_at, used_at, created_at")
     .eq("token_hash", tokenHash)
     .maybeSingle();
 
@@ -50,7 +50,15 @@ export const handler: Handler = async (event) => {
     await db.from("inbound_emails").update({ status: "undone" }).eq("id", row.inbound_id);
   }
 
-  return html(200, "Done — that item has been unpublished and is back in draft.");
+  // Take it off the site now if it is already live. If it was still waiting for
+  // the next batch, the visible site has not changed and this costs no deploy.
+  const { data: deploy } = await db.rpc("request_urgent_deploy", { p_published_at: row.created_at });
+
+  return html(200, deploy === "not_live_yet" || deploy === "nothing_to_publish"
+    ? "Done — that item is back in draft. It had not reached the website yet."
+    : deploy === "triggered"
+      ? "Done — that item is back in draft and will leave the website in a few minutes."
+      : "Done — that item is back in draft. It will leave the website at the next update.");
 };
 
 function html(statusCode: number, message: string) {

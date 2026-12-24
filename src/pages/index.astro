@@ -6,11 +6,11 @@
 import Base from "@/layouts/Base.astro";
 import { site } from "@config";
 import { getCollection } from "astro:content";
-import { formatDate, formatEventWhen, isExpired, isPast } from "@/lib/format";
+import { formatDate, formatEventWhen, isExpired, isNotYetDue, isPast } from "@/lib/format";
 
-// Announcements: drop expired, pinned first, then newest publish_date.
+// Announcements: drop expired and not-yet-due, pinned first, then newest publish_date.
 const announcements = (await getCollection("announcements"))
-  .filter((a) => !isExpired(a.data.expires_on))
+  .filter((a) => !isExpired(a.data.expires_on) && !isNotYetDue(a.data.publish_date))
   .sort((a, b) => {
     if (a.data.pinned !== b.data.pinned) return a.data.pinned ? -1 : 1;
     return (b.data.publish_date ?? "").localeCompare(a.data.publish_date ?? "");

@@ -9,7 +9,7 @@
 //   * an Email queue tab working public.inbound_emails (approve → publish by
 //     prefilling the right collection form; edit; discard) + an approved_senders
 //     admin panel;
-//   * a "Deploy now" button calling the request_deploy() RPC.
+//   * a publishing strip: what is waiting, when it goes live, and "Publish now".
 //
 // Everything is gated by RLS: the browser holds only the anon key + the editor's
 // magic-link JWT. No secret ships in this bundle.
@@ -17,7 +17,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase, supabaseConfigured, DOCUMENTS_BUCKET } from './supabaseClient.js';
 import {
-  COLLECTIONS, blankRow, slugify, isoToLocalInput, toPayload, INTENT_TO_COLLECTION,
+  COLLECTIONS, blankRow, slugify, isoToLocalInput, toPayload, saveError, INTENT_TO_COLLECTION,
 } from './collections.js';
 
 const css = `
@@ -47,6 +47,8 @@ const css = `
 .st-health.down{background:#fdeaea;color:#a10808} .st-health.warn{background:#fff5d6;color:#6b4700}
 .st-health .dot{width:10px;height:10px;border-radius:50%;background:currentColor}
 .st-health .actions{margin-left:auto}
+.st-problems{padding:.5rem 1.2rem;font-size:.85rem;background:#fff5d6;color:#6b4700;border-bottom:1px solid #e0c46c}
+.st-problems summary{cursor:pointer;font-weight:600}
 .st-field{margin-bottom:.9rem}
 .st-field label{display:block;font-weight:600;margin-bottom:.25rem;font-size:.9rem}
 .st-field .help{font-size:.8rem;color:#505a5f;margin:.2rem 0 0}
@@ -91,23 +93,71 @@ function Health() {
   );
 }
 
-function DeployButton() {
-  const [state, setState] = useState({ busy: false, msg: '' });
-  async function go() {
-    setState({ busy: true, msg: '' });
-    const { data, error } = await supabase.rpc('request_deploy');
-    if (error) setState({ busy: false, msg: `Error: ${error.message}` });
-    else if (data === 'not_configured') setState({ busy: false, msg: 'No build hook set yet.' });
-    else setState({ busy: false, msg: 'Rebuild triggered.' });
+// Changes are published in batches (migration 0007). This shows whether anything
+// is waiting, when it will go out, and lets an editor send it sooner.
+const PUBLISH_RESULT = {
+  triggered: 'Publishing now. Allow a few minutes.',
+  nothing_to_publish: 'The website is already up to date.',
+  not_configured: 'No build hook set yet.',
+};
+function PublishStatus({ refreshKey }) {
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.rpc('deploy_status');
+    if (!error) setStatus(data);
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 30000);
+    return () => clearInterval(t);
+  }, [load, refreshKey]);
+
+  async function publish(force) {
+    const used = status?.monthly_limit ? ` This month: ${status.used} of ${status.monthly_limit} updates used.` : '';
+    if (!window.confirm(`${force ? 'Rebuild the website even though nothing has changed?' : 'Publish all waiting changes now?'}${used}`)) return;
+    setBusy(true); setMsg('');
+    const { data, error } = await supabase.rpc('request_deploy', { p_force: force });
+    setMsg(error ? `Error: ${error.message}` : PUBLISH_RESULT[data] || data);
+    setBusy(false);
+    load();
+    setTimeout(() => setMsg(''), 8000); // then let the live status speak
   }
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '.5rem' }}>
-      <button className="st-btn sm ghost" onClick={go} disabled={state.busy}>
-        {state.busy ? 'Deploying…' : 'Deploy now'}
-      </button>
-      {state.msg && <span style={{ fontSize: '.78rem' }}>{state.msg}</span>}
-    </span>
-  );
+
+  if (!status) return null;
+  const when = status.next_batch_at && new Intl.DateTimeFormat('en-US', {
+    timeZone: status.timezone, weekday: 'short', hour: 'numeric', minute: '2-digit',
+  }).format(new Date(status.next_batch_at));
+  const atLimit = status.monthly_limit != null && status.used >= status.monthly_limit;
+  const problems = status.problems || [];
+  let text = 'The website is up to date.';
+  if (!status.configured) text = 'No build hook set yet, so changes will not reach the website.';
+  else if (status.building) text = 'The website is being updated. Allow a few minutes.';
+  else if (status.last_error) text = `The last update failed, so the previous version is still up.${status.pending ? ` It will be tried again around ${when}.` : ''}`;
+  else if (status.pending && atLimit) text = 'Changes are waiting. This month’s update limit is reached, so they need “Publish now”.';
+  else if (status.pending) text = `Changes are waiting. They go live around ${when}.`;
+
+  const tone = status.last_error && !status.building ? 'down' : status.pending || status.building || !status.configured ? 'warn' : '';
+
+  return (<>
+    <div className={`st-health ${tone}`}>
+      <span role="status">{msg || text}</span>
+      <span className="actions">
+        {status.monthly_limit != null && <span>{status.used} of {status.monthly_limit} updates this month </span>}
+        <button className="st-btn sm ghost" onClick={() => publish(!status.pending)} disabled={busy || !status.configured}>
+          {busy ? 'Publishing…' : status.pending ? 'Publish now' : 'Rebuild anyway'}
+        </button>
+      </span>
+    </div>
+    {problems.length > 0 && (
+      <details className="st-problems">
+        <summary>{problems.length === 1 ? '1 thing to fix' : `${problems.length} things to fix`} on the website</summary>
+        <ul>{problems.map((p, i) => <li key={i}><strong>{p.title}</strong> ({p.collection}): {p.message}</li>)}</ul>
+      </details>
+    )}
+  </>);
 }
 
 // ── one form field ──────────────────────────────────────────────────────────
@@ -143,7 +193,9 @@ function Field({ field, value, onChange, documentCategories }) {
     case 'select': {
       const opts = field.options === 'documentCategories'
         ? (documentCategories || []).map((c) => ({ value: c, label: c }))
-        : field.options;
+        : [...field.options];
+      // Never show an option that is not the one stored.
+      if (!opts.some((o) => o.value === (value || ''))) opts.unshift({ value: value || '', label: value || 'Choose one' });
       control = (
         <select className="st-select" id={id} value={value || ''} onChange={(e) => onChange(e.target.value)}>
           {opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -180,7 +232,7 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
       }
       return f;
     }
-    return { ...blankRow(spec), ...(seed?.initial || {}) };
+    return { ...blankRow(spec, documentCategories), ...(seed?.initial || {}) };
   });
   const [file, setFile] = useState(null);
   const [slugTouched, setSlugTouched] = useState(!isNew);
@@ -202,7 +254,8 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
     setErr(''); setBusy(true);
     try {
       const payload = toPayload(spec, form);
-      if (!payload.slug) throw new Error('A slug is required.');
+      const problem = saveError(spec, payload, { row, file });
+      if (problem) throw new Error(problem);
 
       // Documents: upload the PDF to the private bucket first, then store the path.
       if (collectionKey === 'documents' && file) {
@@ -265,7 +318,7 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
 }
 
 // ── list + manage one collection ─────────────────────────────────────────────
-function CollectionManager({ collectionKey, spec, editorId, documentCategories, seed, onSeedConsumed }) {
+function CollectionManager({ collectionKey, spec, editorId, documentCategories, seed, onSeedConsumed, onChanged }) {
   const [rows, setRows] = useState(null);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(null); // row object, {} for new, or null for list
@@ -288,15 +341,17 @@ function CollectionManager({ collectionKey, spec, editorId, documentCategories, 
   async function togglePublish(row) {
     const field = spec.statusField;
     const next = row[field] === 'published' ? 'draft' : 'published';
+    const problem = next === 'published' && saveError(spec, { ...row, [field]: next }, { row });
+    if (problem) { setErr(`“${row[spec.titleField] || row.slug}”: ${problem}`); return; }
     const { error } = await supabase.from(spec.table).update({ [field]: next }).eq('id', row.id);
-    if (error) setErr(error.message); else load();
+    if (error) setErr(error.message); else { load(); onChanged?.(); }
   }
 
   async function remove(row) {
     const label = row[spec.titleField] || row.slug;
     if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) return;
     const { error } = await supabase.from(spec.table).delete().eq('id', row.id);
-    if (error) setErr(error.message); else load();
+    if (error) setErr(error.message); else { load(); onChanged?.(); }
   }
 
   if (editing) {
@@ -308,7 +363,7 @@ function CollectionManager({ collectionKey, spec, editorId, documentCategories, 
         seed={activeSeed}
         editorId={editorId}
         documentCategories={documentCategories}
-        onDone={() => { setEditing(null); setActiveSeed(null); load(); }}
+        onDone={() => { setEditing(null); setActiveSeed(null); load(); onChanged?.(); }}
         onCancel={() => { setEditing(null); setActiveSeed(null); }}
       />
     );
@@ -512,6 +567,7 @@ export default function StudioApp({ inboundAddress, groupLabel, documentCategori
   const [queueCount, setQueueCount] = useState(0);
   const [seed, setSeed] = useState(null);        // approve-from-email prefill
   const [queueRefresh, setQueueRefresh] = useState(0);
+  const [saves, setSaves] = useState(0);         // bumps the publishing strip
 
   useEffect(() => {
     if (!supabase) return;
@@ -618,12 +674,12 @@ export default function StudioApp({ inboundAddress, groupLabel, documentCategori
     <div className="st-head">
       <h1>Studio</h1>
       <div className="who">
-        <DeployButton />
         <span>{editor?.email} ({editor?.role})</span>
         <button className="st-btn sm ghost" onClick={() => supabase.auth.signOut()}>Sign out</button>
       </div>
     </div>
     <Health />
+    <PublishStatus refreshKey={`${tab}:${queueRefresh}:${saves}`} />
     <div className="st-main">
       <div className="st-tabs">
         {TABS.map((t) => (
@@ -642,6 +698,7 @@ export default function StudioApp({ inboundAddress, groupLabel, documentCategori
           editorId={session.user.id}
           documentCategories={documentCategories}
           seed={seed && seed.collectionKey === current.collection ? seed : null}
+          onChanged={() => setSaves((n) => n + 1)}
           onSeedConsumed={() => { setSeed(null); setQueueRefresh((n) => n + 1); refreshQueueCount(); }}
         />
       ) : (

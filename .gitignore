@@ -15,3 +15,6 @@ dist/
 
 # supabase cli local link state
 supabase/.temp/
+
+# content notes passed from materialize to content-report
+.content-report.json

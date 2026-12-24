@@ -50,7 +50,7 @@ SITE_TIMEZONE, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_URL, UNDO_SIGNING_SECRET.
 ## Build hook created (M3)
 
 Created a `main`-branch build hook via the CLI:
-**`https://api.netlify.com/build_hooks/6b03927346457533b6144416`**. Triggered one
+**`https://api.netlify.com/build_hooks/<build-hook-id>`**. Triggered one
 rebuild with it. GOTCHA: creating the hook was blocked by Claude Code's auto-mode
 classifier (persistent-integration guard) — Justin ran the `netlify api
 createSiteBuildHook` command himself via `!`.
@@ -59,7 +59,7 @@ createSiteBuildHook` command himself via `!`.
 
 1. **Store the build hook** (SQL handed over, confirm it was applied) in the
    Supabase SQL Editor:
-   `update public.deploy_control set hook_url='https://api.netlify.com/build_hooks/6b03927346457533b6144416' where id=1;`
+   `update public.deploy_control set hook_url='https://api.netlify.com/build_hooks/<build-hook-id>' where id=1;`
    Until stored, the Studio publish→rebuild trigger + "Deploy now" are no-ops.
 2. **Supabase auth redirect allow-list** (Authentication → URL Configuration):
    still **localhost-only** → magic-link login FAILS on the live Studio. Set Site

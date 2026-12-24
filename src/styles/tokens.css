@@ -64,7 +64,7 @@
   --measure: 66ch;             /* 60–75 character line length */
   --radius: 0;                 /* stark geometry: no rounding */
 
-  --font-sans: var(--font-public-sans);
+  --font-sans: "Public Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   color-scheme: light;
 }
