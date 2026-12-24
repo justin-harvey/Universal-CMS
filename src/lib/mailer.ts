@@ -106,12 +106,33 @@ export function rejectEmail(args: { siteName: string; reason: string }) {
   };
 }
 
-export function heldSenderEmail(args: { siteName: string }) {
+export function heldSenderEmail(args: { siteName: string; verified: boolean }) {
+  if (!args.verified) {
+    return {
+      subject: `Please check: an update to ${args.siteName} was sent from your address`,
+      text: [
+        `We received an update for ${args.siteName} from this address, but could not confirm`,
+        `that it really came from you. A person will review it before anything is published.`,
+        ``,
+        `If you did not send it, tell your website administrator.`,
+      ].join("\n"),
+    };
+  }
   return {
     subject: `Thanks — your update to ${args.siteName} needs a quick review`,
     text: [
-      `Thanks! Your message needs a quick manual review before it goes live.`,
-      `We'll update the site shortly.`,
+      `Thanks! A person will check your message before it goes on the website.`,
+    ].join("\n"),
+  };
+}
+
+export function missedMailEmail(args: { siteName: string; subject: string; reason: string }) {
+  return {
+    subject: `We couldn't receive your email to ${args.siteName}`,
+    text: [
+      `Your email "${args.subject || "(no subject)"}" did not reach the website, so nothing was published.`,
+      ``,
+      args.reason,
     ].join("\n"),
   };
 }

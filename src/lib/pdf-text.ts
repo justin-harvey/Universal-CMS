@@ -22,24 +22,25 @@ export function pdfAccessibility(buf: Buffer): AccessibilityFlag {
   if (!buf || buf.length === 0) return "not_checked";
   const raw = buf.toString("latin1");
 
-  // Fast path: an uncompressed /Font declaration is a strong text signal.
-  if (/\/Font\b/.test(raw) && /(\bTj\b|\bTJ\b)/.test(raw)) return "has_text";
-
-  // Otherwise inflate each stream and look for fonts + text operators inside
-  // (object streams / content streams are typically FlateDecode-compressed).
+  // Inflate each stream and look for fonts + text operators inside (object and
+  // content streams are typically FlateDecode-compressed). Picture data is
+  // skipped: in a scan, random bytes happen to spell "BT" or "Tj".
   let sawText = false;
   let sawImage = /\/Subtype\s*\/Image\b/.test(raw);
   let m: RegExpExecArray | null;
   STREAM_RE.lastIndex = 0;
   while ((m = STREAM_RE.exec(raw)) !== null) {
-    const chunk = Buffer.from(m[1], "latin1");
+    const dictionary = raw.slice(raw.lastIndexOf("obj", m.index), m.index);
+    if (/\/Subtype\s*\/Image\b/.test(dictionary)) continue;
     let text: string;
     try {
-      text = inflateSync(chunk).toString("latin1");
+      text = inflateSync(Buffer.from(m[1], "latin1")).toString("latin1");
     } catch {
-      text = m[1]; // not deflate-compressed (or already plain) — scan as-is
+      // Compressed with something we cannot read: say nothing about it.
+      if (/\/Filter\b/.test(dictionary)) continue;
+      text = m[1];
     }
-    if (/\/Font\b/.test(text) || /\bTj\b|\bTJ\b|\bBT\b/.test(text)) { sawText = true; break; }
+    if (/\/Font\b/.test(text) || /\bTj\b|\bTJ\b/.test(text)) { sawText = true; break; }
     if (/\/Subtype\s*\/Image\b/.test(text)) sawImage = true;
   }
 

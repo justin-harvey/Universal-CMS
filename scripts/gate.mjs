@@ -8,7 +8,7 @@
 // Content batches arrive through a build hook and change no code, so they skip it.
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,11 @@ try {
     writeFileSync(join(CONTENT, path), text);
   }
   run('npx', ['astro', 'build', '--outDir', dist]);
+  run(process.execPath, ['scripts/headers.mjs', dist]);
+  for (const f of readdirSync(dist, { recursive: true }).map(String).filter((f) => f.endsWith('.html'))) {
+    const leak = readFileSync(join(dist, f), 'utf8').match(/SAMPLE-[A-Z]+/);
+    if (leak) throw new Error(`${leak[0]} content reached ${f}`);
+  }
   if (!existsSync(process.env.PLAYWRIGHT_CHROMIUM_PATH || '')) run('npx', ['--yes', 'playwright', 'install', 'chromium']);
   run(process.execPath, ['scripts/audit-ci.mjs'], { AUDIT_DIST: dist });
   ok = true;

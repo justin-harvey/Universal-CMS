@@ -1,29 +1,12 @@
-// Runs the real migrations in an in-memory Postgres. Only the Supabase-provided
-// parts (auth, pg_net, pg_cron) are stood in for.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { PGlite } from '@electric-sql/pglite';
+import { freshDatabase } from './database.mjs';
 
-const MIGRATIONS = ['0001_init', '0002_collections', '0003_deploy_trigger', '0004_email_pipeline', '0006_grants', '0007_deploy_batching', '0008_publish_checks'];
 const EDITOR = '00000000-0000-0000-0000-000000000001';
 let db;
 
 beforeEach(async () => {
-  db = new PGlite();
-  await db.exec(`
-    create role anon; create role authenticated; create role service_role bypassrls;
-    create schema auth; create table auth.users (id uuid primary key);
-    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('app.uid', true), '')::uuid $$;
-    create function auth.role() returns text language sql stable as $$ select current_setting('app.role', true) $$;
-    grant usage on schema auth to anon, authenticated, service_role;
-    create schema net; create table net.calls (id serial);
-    create function net.http_post(url text, body jsonb) returns bigint language sql as $$ insert into net.calls default values; select 1::bigint $$;
-    create schema cron; create function cron.schedule(text, text, text) returns bigint language sql as $$ select 1::bigint $$;`);
-  for (const m of MIGRATIONS) {
-    const sql = await readFile(new URL(`../supabase/migrations/${m}.sql`, import.meta.url), 'utf8');
-    await db.exec(sql.replace(/create extension[^;]*;/g, ''));
-  }
+  db = await freshDatabase();
   // Start: hook set, one batch a day at 5 PM Eastern (22:00 UTC in January), site already built.
   await db.exec(`
     insert into auth.users values ('${EDITOR}'); insert into editors (id, email, role) values ('${EDITOR}', 'e@x', 'editor');

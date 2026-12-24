@@ -4,6 +4,7 @@
 // slip becomes a plain-language note for Studio.
 
 import { marked } from 'marked';
+import { isSafeUrl } from '../../src/lib/remark-safe.mjs';
 
 const isWebUrl = (href) => {
   try { return ['http:', 'https:'].includes(new URL(href).protocol); } catch { return false; }
@@ -34,6 +35,8 @@ export function prepareItem({ title, body, needsBody = false }, fileExists) {
     out = out.split(img.raw).join(img.text || '');
     problems.push(`The image “${img.href}” could not be found, so it was left out.`);
   }
+  // Removed in the page itself by src/lib/remark-safe.mjs; here it is only reported.
+  if (tokensOf(out, 'html').some((t) => /<[a-z!/]/i.test(t.raw))) problems.push('It contains HTML code, which was left out.');
   if (needsBody && !out.trim()) problems.push('It has a question but no answer.');
   return { body: out, skip: false, problems };
 }
@@ -47,6 +50,7 @@ export function prepareItem({ title, body, needsBody = false }, fileExists) {
 export function linkProblems(body, site) {
   const problems = [];
   for (const { href } of tokensOf(body, 'link')) {
+    if (!isSafeUrl(href)) { problems.push(`The link “${href}” is not allowed, so it was switched off.`); continue; }
     if (/^(mailto|tel):/i.test(href) || isWebUrl(href)) continue;
     if (href.startsWith('#') && href.length > 1) continue;
     if (!href.startsWith('/') || href.startsWith('//')) {

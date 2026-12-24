@@ -7,6 +7,27 @@ decisions to revisit, and known gaps that don't belong to a single milestone.
 
 Convention: `[ ]` open · `[x]` done (leave a few done items for context, prune the rest).
 
+## M9 · Email is safe (2026-12-23)
+Code done and tested on branch `m9-email-safety`, which builds on M8. Not yet live.
+- [x] Only mail signed by the sender's own domain can publish. Everything else is held.
+  Senders are matched exactly, and new ones start in review.
+- [x] The classifier's answer is checked in code (`src/lib/inbound.ts`): invented links
+  or phone numbers, missing or past dates and unknown events all go to a person.
+- [x] A cancellation changes the event on the site. Undo restores what was there.
+- [x] Undo needs a button press, and covers every file in the email.
+- [x] PDFs are kept when an email is held. HTML-only mail and local times work.
+- [x] Published text cannot carry HTML or scripts, and `_headers` blocks injected ones.
+- [x] Hourly check for oversized, failed and stuck mail (`missed-mail.ts`).
+- [x] Scanned PDFs are no longer labelled accessible. (Tags and titles: still M13.)
+- [ ] **Check with real mail before trusting it** (the tests use simulated messages):
+  1. From an approved address: `X-Spam-Tests` contains `DKIM_VALID_AU`, and it publishes.
+  2. The same, with a hand-added `X-Spam-Tests: DKIM_VALID_AU` header: it must be HELD if
+     unsigned. This confirms Postmark adds its own header beside a forged one.
+  3. A PDF over 4 MB: sender and admin are told within the hour.
+  4. A cancellation of a real event, then undo.
+- [ ] Senders whose domain does not sign its mail are always held. Common for small
+  organisations on Google or Microsoft mail until DKIM is switched on there.
+
 ## M8 · Publishing works (2026-12-23)
 Code done and tested on branch `m8-publishing-works`. Not yet live.
 - [x] Batched deploys: one check a day at 5 PM, only when visitors would see a
@@ -22,7 +43,6 @@ Code done and tested on branch `m8-publishing-works`. Not yet live.
 - [ ] **Go live, in this order:** rotate the build hook and the service-role key →
   `supabase db push` (0007, 0008) → `node --env-file=.env scripts/set-deploy-hook.mjs <new url>`
   → merge once → publish one item per collection and confirm.
-- [ ] Next is M9 (email safety). Do it before pointing real mail at the webhook.
 
 ## Path to real product (roadmap, 2026-11-23)
 Gap analysis from working-demo to shippable product, prioritized. Full narrative
@@ -70,7 +90,7 @@ detail lives under "Open — go-live" and "Open — pipeline finish (M4)" below.
     path + gotchas live only in handoffs/BACKLOG/memory) + packaging.
 
 ### Tier 3 — Harden the publish-by-email attack surface
-- [ ] **T3.1 Security pass on auto-publish-from-email.** SPF/DKIM policy is
+- [x] **T3.1 Security pass on auto-publish-from-email.** (done in M9) SPF/DKIM policy is
   softened (drops only when BOTH fail → lone-forwarder spoof gets through);
   prompt-injection into the Claude classifier (email body is adversarial input);
   RLS is the boundary and wants a review.
@@ -83,10 +103,10 @@ detail lives under "Open — go-live" and "Open — pipeline finish (M4)" below.
 
 ### Tier 4 — Completeness & confidence
 - [ ] **T4.1 Real test suite in CI** — started in M8 (deploys, dates, content,
-  access). Still missing: the webhook and the classifier.
+  access). The webhook was added in M9. Still missing: the classifier's own judgement.
 - [ ] **T4.2 Tailwind decision** — `@utility` type-scale classes in
   `primitives.css` are inert dead CSS; wire Tailwind v4 or strip them.
-- [ ] **T4.3 Classifier enrichment** — read structured fields (event start time,
+- [x] **T4.3 Classifier enrichment** (done in M9) — read structured fields (event start time,
   category, pin) from `classifier_json` so a human doesn't re-key them.
 - [ ] **T4.4 Minor UX** — browser-tz datetime inputs vs `site.timezone`; no image
   collection (PDF-only inbound); no guided first-login walkthrough.

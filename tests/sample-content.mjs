@@ -12,6 +12,8 @@ export const sampleContent = () => ({
     '## How to help\n\n1. Read the [parking answer](/faq/parking)\n2. Email us\n\n> Every hour helps.'),
   'announcements/expired.md': md({ title: 'SAMPLE-EXPIRED', expires_on: day(-3).slice(0, 10) }, 'Must not show.'),
   'announcements/future.md': md({ title: 'SAMPLE-FUTURE', publish_date: day(30).slice(0, 10) }, 'Must not show.'),
+  'announcements/unsafe.md': md({ title: 'Hostile text', publish_date: day(-4).slice(0, 10) },
+    'Safe words. <script>document.title = "SAMPLE-SCRIPT"</script>\n\n<div onclick="SAMPLE-HANDLER">block</div>\n\n<iframe src="https://SAMPLE-FRAME.example"></iframe>\n\nPlain [link](javascript:SAMPLE-LINK) and ![pic](data:text/html,SAMPLE-DATA).'),
   'events/picnic.md': md({ title: 'Picnic', starts_at: day(9), ends_at: day(9.1), location: 'Village green' }, 'Bring a dish.'),
   'events/cancelled.md': md({ title: 'Choir practice', starts_at: day(5), status: 'cancelled' }, 'Back next week.'),
   'events/moved.md': md({ title: 'Board meeting', starts_at: day(12), status: 'rescheduled' }, 'New date.'),

@@ -27,12 +27,16 @@ export interface Classification {
   body: string;
   /** Document category (for intent=document); else "". */
   category: string;
-  /** ISO 8601 local instant for scheduled_event / status_alert; else "". */
+  /** Local wall-clock time, "YYYY-MM-DDTHH:MM" with no offset; else "". Converted in inbound.ts. */
   startsAt: string;
   endsAt: string;
   location: string;
   /** Event lifecycle for scheduled_event/status_alert; "" otherwise. */
   eventStatus: "scheduled" | "cancelled" | "rescheduled" | "";
+  /** The id, from the list given to the model, of the event on the site this email is about; else "". */
+  matchesEventId: string;
+  /** For status_alert: one event, or the whole organisation being closed; else "". */
+  scope: "event" | "organisation" | "";
   /** ISO date an announcement should drop off the site; else "". */
   expiresAt: string;
   /** Pin an announcement to the top. */
@@ -65,6 +69,8 @@ export const CLASSIFICATION_SCHEMA = {
     endsAt: { type: "string" },
     location: { type: "string" },
     eventStatus: { type: "string", enum: ["scheduled", "cancelled", "rescheduled", ""] },
+    matchesEventId: { type: "string" },
+    scope: { type: "string", enum: ["event", "organisation", ""] },
     expiresAt: { type: "string" },
     pinned: { type: "boolean" },
     mediaUrl: { type: "string" },
@@ -73,7 +79,7 @@ export const CLASSIFICATION_SCHEMA = {
   },
   required: [
     "intent", "confidence", "title", "summary", "body", "category",
-    "startsAt", "endsAt", "location", "eventStatus", "expiresAt", "pinned",
+    "startsAt", "endsAt", "location", "eventStatus", "matchesEventId", "scope", "expiresAt", "pinned",
     "mediaUrl", "needsHuman", "reasoning",
   ],
 } as const;

@@ -17,7 +17,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { supabase, supabaseConfigured, DOCUMENTS_BUCKET } from './supabaseClient.js';
 import {
-  COLLECTIONS, blankRow, slugify, isoToLocalInput, toPayload, saveError, INTENT_TO_COLLECTION,
+  COLLECTIONS, blankRow, slugify, isoToLocalInput, toPayload, saveError, prefillFromEmail,
 } from './collections.js';
 
 const css = `
@@ -48,6 +48,7 @@ const css = `
 .st-health .dot{width:10px;height:10px;border-radius:50%;background:currentColor}
 .st-health .actions{margin-left:auto}
 .st-problems{padding:.5rem 1.2rem;font-size:.85rem;background:#fff5d6;color:#6b4700;border-bottom:1px solid #e0c46c}
+.st-link{border:0;background:none;padding:0;font:inherit;color:#1a4480;text-decoration:underline;cursor:pointer}
 .st-problems summary{cursor:pointer;font-weight:600}
 .st-field{margin-bottom:.9rem}
 .st-field label{display:block;font-weight:600;margin-bottom:.25rem;font-size:.9rem}
@@ -230,7 +231,7 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
       for (const field of spec.fields) {
         if (field.type === 'datetime') f[field.name] = isoToLocalInput(row[field.name]);
       }
-      return f;
+      return { ...f, ...(seed?.initial || {}) };
     }
     return { ...blankRow(spec, documentCategories), ...(seed?.initial || {}) };
   });
@@ -254,7 +255,9 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
     setErr(''); setBusy(true);
     try {
       const payload = toPayload(spec, form);
-      const problem = saveError(spec, payload, { row, file });
+      // Files that came with the email are already stored. A new upload replaces them.
+      const emailed = collectionKey === 'documents' && !file ? seed?.files || [] : [];
+      const problem = saveError(spec, payload, { row, file: file || emailed[0] });
       if (problem) throw new Error(problem);
 
       // Documents: upload the PDF to the private bucket first, then store the path.
@@ -269,9 +272,16 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
       if (isNew) {
         payload.created_by = editorId;
         if (seed) payload.source = 'email';
-        const { data, error } = await supabase.from(spec.table).insert(payload).select('id').single();
+        // Several PDFs in one email become one document each, saved together.
+        const rowsToAdd = emailed.length > 1
+          ? emailed.map((f, i) => ({
+            ...payload, title: f.filename.replace(/\.pdf$/i, ''), slug: `${payload.slug}-${i + 1}`,
+            storage_path: f.storage_path, accessibility_checked: f.accessibility || 'not_checked',
+          }))
+          : [emailed[0] ? { ...payload, storage_path: emailed[0].storage_path } : payload];
+        const { data, error } = await supabase.from(spec.table).insert(rowsToAdd).select('id');
         if (error) throw new Error(error.message);
-        targetId = data.id;
+        targetId = data[0].id;
       } else {
         const { error } = await supabase.from(spec.table).update(payload).eq('id', row.id);
         if (error) throw new Error(error.message);
@@ -296,7 +306,9 @@ function CollectionForm({ collectionKey, spec, row, seed, editorId, documentCate
       <div className="st-bar">
         <h2 style={{ margin: 0 }}>{isNew ? 'New' : 'Edit'} {spec.tabKey.replace(/s$/, '')}</h2>
       </div>
-      {seed && <p className="st-note">Publishing from an emailed submission. Review and adjust before saving.</p>}
+      {seed && <p className="st-note">{row ? 'This email is about an item already on the site. Saving changes that item.' : 'From an email. Check it against the message before saving.'}
+        {collectionKey === 'documents' && seed.files?.length === 1 && ` The emailed file “${seed.files[0].filename}” will be used.`}
+        {collectionKey === 'documents' && seed.files?.length > 1 && ` All ${seed.files.length} emailed files will be added, each titled with its file name.`}</p>}
       <div className="st-formgrid">
         {spec.fields.map((f) => (
           <Field
@@ -335,7 +347,7 @@ function CollectionManager({ collectionKey, spec, editorId, documentCategories, 
 
   // An approve-from-email seed opens the new-row form prefilled.
   useEffect(() => {
-    if (seed) { setActiveSeed(seed); setEditing({}); onSeedConsumed?.(); }
+    if (seed) { setActiveSeed(seed); setEditing(seed.row || {}); onSeedConsumed?.(); }
   }, [seed, onSeedConsumed]);
 
   async function togglePublish(row) {
@@ -418,7 +430,7 @@ function SendersPanel({ isAdmin }) {
   const [rows, setRows] = useState(null);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
-  const [canPublish, setCanPublish] = useState(true);
+  const [canPublish, setCanPublish] = useState(false); // start every sender in review
   const [err, setErr] = useState('');
 
   const load = useCallback(async () => {
@@ -432,7 +444,7 @@ function SendersPanel({ isAdmin }) {
     const { error } = await supabase.from('approved_senders')
       .insert({ email: email.trim().toLowerCase(), display_name: name.trim(), can_publish: canPublish });
     if (error) setErr(error.message);
-    else { setEmail(''); setName(''); setCanPublish(true); load(); }
+    else { setEmail(''); setName(''); setCanPublish(false); load(); }
   }
   async function toggle(row, col) {
     const { error } = await supabase.from('approved_senders').update({ [col]: !row[col] }).eq('id', row.id);
@@ -448,7 +460,7 @@ function SendersPanel({ isAdmin }) {
     <div className="st-card">
       <h2 style={{ marginTop: 0 }}>Approved senders</h2>
       <p className="st-sub">Only mail from an enabled address here is accepted. “Can publish” off routes that
-        sender’s mail to review even above the confidence threshold.</p>
+        sender’s mail to review. Leave it off until their emails have been reliably right.</p>
       {err && <p className="st-note err">{err}</p>}
       {rows === null ? <p className="st-empty">Loading…</p> : rows.length === 0
         ? <p className="st-empty">No senders yet.</p>
@@ -504,9 +516,17 @@ function EmailQueue({ isAdmin, onApprove, refreshKey }) {
   useEffect(() => { load(); }, [load, refreshKey]);
 
   async function discard(row) {
-    if (!window.confirm('Discard this email from the queue?')) return;
+    if (!window.confirm('Discard this email? Its files are deleted too.')) return;
+    const paths = (row.attachments || []).map((a) => a.storage_path).filter(Boolean);
+    if (paths.length) await supabase.storage.from(DOCUMENTS_BUCKET).remove(paths);
     const { error } = await supabase.from('inbound_emails').update({ status: 'discarded' }).eq('id', row.id);
     if (error) setErr(error.message); else load();
+  }
+
+  async function openFile(file) {
+    const tab = window.open('', '_blank'); // opened now, while the click still allows it
+    const { data, error } = await supabase.storage.from(DOCUMENTS_BUCKET).createSignedUrl(file.storage_path, 60);
+    if (error) { tab?.close(); setErr(`Could not open the file: ${error.message}`); } else if (tab) { tab.opener = null; tab.location = data.signedUrl; }
   }
 
   return (
@@ -531,14 +551,19 @@ function EmailQueue({ isAdmin, onApprove, refreshKey }) {
                     {' · '}<span className="st-badge email">{r.intent}</span>
                     {r.confidence != null && <> · {Math.round(r.confidence * 100)}% confident</>}
                     {' · '}<span className={`st-badge ${r.status === 'published' ? 'published' : 'draft'}`}>{r.status}</span>
-                    {r.spf_pass === false && ' · ⚠ SPF fail'}
-                    {r.dkim_pass === false && ' · ⚠ DKIM fail'}
                   </div>
                 </div>
               </div>
+              {r.dkim_pass === false && QUEUE_STATUSES.includes(r.status) && (
+                <p className="st-note err">We could not confirm this came from {r.from_email}. Check with them another way before approving.</p>
+              )}
+              {r.reject_reason && <p className="st-sub">Why it is here: {r.reject_reason}</p>}
               {r.raw_text && <div className="st-mono">{r.raw_text.slice(0, 1200)}</div>}
               {Array.isArray(r.attachments) && r.attachments.length > 0 && (
-                <p className="st-sub">Attachments: {r.attachments.map((a) => a.filename).join(', ')}</p>
+                <p className="st-sub">Files: {r.attachments.map((a, i) => (
+                  <span key={i}>{i > 0 && ', '}{a.storage_path && r.status !== 'discarded'
+                    ? <button className="st-link" onClick={() => openFile(a)}>{a.filename}</button> : a.filename}</span>
+                ))}</p>
               )}
               {QUEUE_STATUSES.includes(r.status) && (
                 <div className="st-actions" style={{ marginTop: '.5rem' }}>
@@ -602,20 +627,22 @@ export default function StudioApp({ inboundAddress, groupLabel, documentCategori
 
   // Approve an emailed submission: open the right collection's new-row form,
   // prefilled from the email, and remember which inbound row to close out.
-  function approve(row) {
-    const collectionKey = INTENT_TO_COLLECTION[row.intent] || 'announcements';
-    const spec = COLLECTIONS[collectionKey];
-    const titleText = row.subject || '(untitled)';
-    const initial = {
-      [spec.titleField]: titleText,
-      slug: slugify(titleText),
-      [spec.statusField]: 'published',
-    };
-    if ('body' in blankRow(spec)) initial.body = row.raw_text || '';
-    if (collectionKey === 'faqs') initial.answer = row.raw_text || '';
-    if (collectionKey === 'events' && row.intent === 'status_alert') initial.status = 'cancelled';
-    setSeed({ collectionKey, initial, inboundId: row.id });
-    setTab(spec.tabKey);
+  // A cancellation opens the event it is about, so the change lands on that event.
+  async function approve(mail) {
+    const { collectionKey, initial, files, eventId } = prefillFromEmail(mail);
+    let row = null;
+    if (eventId) {
+      const { data } = await supabase.from('events').select('*').eq('id', eventId).maybeSingle();
+      row = data;
+    }
+    if (row) {
+      const { status, starts_at, ends_at } = initial;
+      const moved = status === 'rescheduled' && starts_at ? { starts_at, ends_at } : {};
+      setSeed({ collectionKey, row, initial: { status, ...moved }, files, inboundId: mail.id });
+    } else {
+      setSeed({ collectionKey, initial, files, inboundId: mail.id });
+    }
+    setTab(COLLECTIONS[collectionKey].tabKey);
   }
 
   if (!supabaseConfigured) {

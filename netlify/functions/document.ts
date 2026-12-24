@@ -32,8 +32,8 @@ export const handler: Handler = async (event) => {
   if (!doc || doc.status !== "published") return { statusCode: 404, body: "Not found." };
 
   // Fall back to the legacy URL when the file hasn't been re-hosted here yet.
-  if (!doc.storage_path && doc.legacy_url) {
-    return { statusCode: 302, headers: { Location: doc.legacy_url } };
+  if (!doc.storage_path && /^https?:\/\//i.test(doc.legacy_url || "")) {
+    return redirect(doc.legacy_url);
   }
   if (!doc.storage_path) return { statusCode: 404, body: "No file for this document." };
 
@@ -43,12 +43,10 @@ export const handler: Handler = async (event) => {
 
   if (signErr || !signed) return { statusCode: 500, body: "Could not sign URL." };
 
-  return {
-    statusCode: 302,
-    headers: {
-      Location: signed.signedUrl,
-      // Let the CDN cache the redirect briefly, but less than the URL's TTL.
-      "Cache-Control": "public, max-age=30",
-    },
-  };
+  // Let the CDN cache the redirect briefly, but less than the URL's TTL.
+  return redirect(signed.signedUrl, { "Cache-Control": "public, max-age=30" });
 };
+
+function redirect(location: string, extra: Record<string, string> = {}) {
+  return { statusCode: 302, headers: { Location: location, ...extra } };
+}

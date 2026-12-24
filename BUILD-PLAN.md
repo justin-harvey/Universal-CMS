@@ -137,6 +137,8 @@ Check them off as they land.
   command to `npm run build`.
 - [ ] **M8 — Publishing works.** Code done 2026-12-23 on `m8-publishing-works`; see
   the go-live steps at the top of BACKLOG.md.
+- [ ] **M9 — Email is safe.** Code done 2026-12-23 on `m9-email-safety`; real-mail checks
+  are at the top of BACKLOG.md.
 - [ ] **M7 — Multi-tenant aliases (optional).** Honor `<slug>@domain` recipient
   routing in the webhook (`to_alias` is already captured) so one deploy can serve
   several sites, or document the one-deploy-per-tenant model as the default.

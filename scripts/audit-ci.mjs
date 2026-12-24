@@ -52,6 +52,10 @@ function resolve(urlPath) {
   return join(DIST, rel, "index.html");
 }
 
+// Send the same security policy the live site will, so a page it breaks fails here.
+const csp = (await readFile(join(DIST, "_headers"), "utf8").catch(() => ""))
+  .match(/Content-Security-Policy: (.+)/)?.[1];
+
 const server = createServer(async (req, res) => {
   // On Netlify /documents/file/<slug> is a function. Answer for it here, but only
   // for documents this build published, so a wrong link is still caught.
@@ -72,6 +76,7 @@ const server = createServer(async (req, res) => {
     const body = await readFile(file);
     res.writeHead(200, {
       "Content-Type": MIME[extname(file)] || "application/octet-stream",
+      ...(csp ? { "Content-Security-Policy": csp } : {}),
     });
     res.end(body);
   } catch {

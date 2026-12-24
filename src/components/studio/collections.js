@@ -201,6 +201,36 @@ export function saveError(spec, payload, { row, file } = {}) {
   return '';
 }
 
+/**
+ * What the approval form starts with: the classifier's reading of the email, or
+ * the raw message where it has none. `resolved` holds dates and matches worked
+ * out by src/lib/inbound.ts. Returns { collectionKey, initial, eventId, files }.
+ */
+export function prefillFromEmail(mail) {
+  const c = mail.classifier_json || {};
+  const r = c.resolved || {};
+  const files = (mail.attachments || []).filter((a) => a.storage_path);
+  const closure = mail.intent === 'status_alert' && c.scope === 'organisation';
+  const collectionKey = closure ? 'announcements' : INTENT_TO_COLLECTION[mail.intent] || 'announcements';
+  const spec = COLLECTIONS[collectionKey];
+  const title = c.title || mail.subject || '';
+  const body = c.body || mail.raw_text || '';
+  const initial = { [spec.titleField]: title, slug: slugify(title), [spec.statusField]: 'published' };
+  if (collectionKey === 'announcements') {
+    Object.assign(initial, { body, expires_on: (c.expiresAt || '').slice(0, 10), pinned: closure || Boolean(c.pinned) });
+  } else if (collectionKey === 'events') {
+    Object.assign(initial, {
+      body, location: c.location || '', media_url: c.mediaUrl || '',
+      starts_at: isoToLocalInput(r.startsAt), ends_at: isoToLocalInput(r.endsAt),
+      status: c.eventStatus || (mail.intent === 'status_alert' ? 'cancelled' : 'scheduled'),
+    });
+  } else if (collectionKey === 'documents') {
+    if (r.category) initial.category = r.category;
+    if (files.length === 1) initial.accessibility_checked = files[0].accessibility || 'not_checked';
+  }
+  return { collectionKey, initial, files, eventId: mail.intent === 'status_alert' && !closure ? r.eventId || null : null };
+}
+
 // Map an email classifier intent to the collection its approval should prefill.
 export const INTENT_TO_COLLECTION = {
   announcement: 'announcements',

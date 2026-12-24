@@ -23,8 +23,8 @@ either by signing in *or* simply by sending an email.
 
 ```
   Email  ──Postmark Inbound──▶  netlify/functions/inbound-email.ts
-                                  │ approved_senders + SPF/DKIM
-                                  │ Claude classifier (4 intents)
+                                  │ approved sender + domain signature
+                                  │ Claude classifier, then rule checks
                                   ▼
   Studio (passwordless) ─────▶  Supabase (Postgres + RLS)  ◀── service role (build only)
        magic-link + RLS          │  announcements/events/documents/groups/faqs
@@ -63,7 +63,7 @@ collections are simply empty, so a fresh clone builds out of the box.
 
 ```
 site.config.ts              the one file a new org edits (identity, labels, email settings)
-supabase/migrations/        0001 base+RLS · 0002 collections · 0003 deploy trigger · 0004 email pipeline · 0005 storage · 0006 grants · 0007 deploy batching · 0008 publish checks
+supabase/migrations/        0001 base+RLS · 0002 collections · 0003 deploy trigger · 0004 email pipeline · 0005 storage · 0006 grants · 0007 deploy batching · 0008 publish checks · 0009 email safety · 0010 document files
 scripts/                    setup.mjs · invite-editor.mjs · materialize.mjs
 netlify/functions/          inbound-email.ts (Postmark) · undo.ts · document.ts (signed redirect)
 src/lib/                    classify.ts · intents.ts  (the Claude classifier)
@@ -103,8 +103,10 @@ branch and merge it once. Apply the database migrations before deploying the cod
 The public anon key ships in the browser; that is safe because RLS denies anon
 all access. Published content is baked at build time with the **service-role
 key**, which lives only in the Netlify build/function environment and never
-reaches a browser. The email webhook is authenticated by a shared token and by
-`approved_senders` + SPF/DKIM. Uploaded documents live in a **private** bucket and
+reaches a browser. Emailed content publishes only if the sender is approved, the mail
+is signed by their own domain, and every fact passes the checks in `src/lib/inbound.ts`;
+otherwise a person reviews it. Published text cannot contain HTML or scripts, and a
+content security policy (`scripts/headers.mjs`) blocks any that were injected. Uploaded documents live in a **private** bucket and
 are served through short-lived signed URLs behind a permanent redirect route.
 
 ## Out of scope (v1)
